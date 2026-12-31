@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Realistic New Year Fireworks 2027</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Great+Vibes&family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #02030a;
+      overflow: hidden;
+      font-family: 'Poppins', sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .controls {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 20;
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn {
+      padding: 8px 15px;
+      border: 1px solid rgba(255, 220, 125, 0.45);
+      border-radius: 999px;
+      background: rgba(8, 12, 24, 0.7);
+      color: #ffe89e;
+      font-size: 13px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 210, 90, 0.22);
+      transform: translateY(-1px);
+    }
+
+    .btn.active {
+      background: rgba(255, 210, 90, 0.28);
+      border-color: #ffe082;
+    }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <button class="btn" id="soundBtn">Sound: OFF</button>
+    <button class="btn" id="replayBtn">Replay</button>
+  </div>
+  <canvas id="scene"></canvas>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    const replayBtn = document.getElementById("replayBtn");
+    const soundBtn = document.getElementById("soundBtn");
+
+    let W, H, dpr, horizonY;
+    let buildingWindows = [];
+    let buildings = [];
+    let stars = [];
+
+    // Audio Synthesizer for realistic boom & crackle
+    let audioCtx = null;
+    let soundEnabled = false;
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    }
+
+    function playBoom(volume = 0.25) {
+      if (!soundEnabled || !audioCtx) return;
+      const now = audioCtx.currentTime;
+
+      // Deep sub-bass thump
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.exponentialRampToValueAtTime(28, now + 0.45);
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.55);
+
+      // Filtered noise burst for the firework crack
+      const bufferSize = audioCtx.sampleRate * 0.5;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.12));
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(1600, now);
+      filter.frequency.exponentialRampToValueAtTime(220, now + 0.45);
+      const nGain = audioCtx.createGain();
+      nGain.gain.setValueAtTime(volume * 0.9, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(audioCtx.destination);
+      noise.start(now);
+    }
+
+    soundBtn.addEventListener("click", () => {
+      initAudio();
+      soundEnabled = !soundEnabled;
+      soundBtn.textContent = soundEnabled ? "Sound: ON" : "Sound: OFF";
+      soundBtn.classList.toggle("active", soundEnabled);
+    });
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      horizonY = H * 0.77;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      generateSceneAssets();
+    }
+
+    function generateSceneAssets() {
+      stars = [];
+      for (let i = 0; i < 110; i++) {
+        stars.push({
+          x: Math.random() * W,
+          y: Math.random() * (horizonY * 0.85),
+          r: Math.random() * 1.4 + 0.4,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+
+      buildings = [];
+      buildingWindows = [];
+      const bw = 32;
+      const count = Math.ceil(W / bw) + 2;
+
+      for (let i = 0; i < count; i++) {
+        const x = i * bw;
+        const bh = 42 + ((i * 41 + 19) % 120);
+        const y = horizonY - bh;
+        buildings.push({ x, y, w: bw - 2, h: bh, shade: i % 2 === 0 ? "#0c111f" : "#080c16" });
+
+        const cols = 3;
+        const rows = Math.floor(bh / 14);
+        for (let r = 1; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            if (((i * 17 + r * 11 + c * 5) % 6) === 0) {
+              buildingWindows.push({
+                x: x + 6 + c * 8,
+                y: y + r * 12,
+                w: 3.5,
+                h: 5.5,
+                phase: (i + r + c) * 0.8
+              });
+            }
+          }
+        }
+      }
+    }
+
+    window.addEventListener("resize", resize);
+    resize();
+
+    // Animation state
+    let startTime = performance.now();
+    let rockets = [];
+    let sparks = [];
+    let skyFlash = { r: 255, g: 200, b: 100, alpha: 0 };
+    let triggeredBursts = new Set();
+
+    const PALETTES = [
+      { main: [255, 210, 90],  sub: [255, 140, 40]  }, // Gold Willow
+      { main: [79, 195, 247],  sub: [220, 245, 255] }, // Ice Blue
+      { main: [255, 105, 155], sub: [255, 215, 120] }, // Rose Gold
+      { main: [105, 240, 174], sub: [255, 255, 190] }, // Emerald Mint
+      { main: [195, 125, 255], sub: [255, 160, 220] }  // Royal Violet
+    ];
+
+    function resetScene() {
+      startTime = performance.now();
+      rockets = [];
+      sparks = [];
+      skyFlash.alpha = 0;
+      triggeredBursts.clear();
+    }
+
+    replayBtn.addEventListener("click", resetScene);
+
+    // Realistic Spark with motion trail, drag, gravity, and flicker
+    class Spark {
+      constructor(x, y, vx, vy, color, options = {}) {
+        this.x = x;
+        this.y = y;
+        this.prevX = x;
+        this.prevY = y;
+        this.vx = vx;
+        this.vy = vy;
+        this.color = color;
+        this.alpha = 1;
+        this.decay = options.decay || (0.012 + Math.random() * 0.012);
+        this.gravity = options.gravity || 0.055;
+        this.drag = options.drag || 0.968;
+        this.size = options.size || (1.3 + Math.random() * 1.4);
+        this.flicker = options.flicker || false;
+        this.crackle = options.crackle || false;
+      }
+
+      update() {
+        this.prevX = this.x;
+        this.prevY = this.y;
+
+        this.vx *= this.drag;
+        this.vy *= this.drag;
+        this.vy += this.gravity;
+
+        this.x += this.vx;
+        this.y += this.vy;
+        this.alpha -= this.decay;
+
+        // Crackle secondary pop near end of life
+        if (this.crackle && this.alpha < 0.25 && this.alpha > 0.18 && Math.random() < 0.18) {
+          this.crackle = false;
+          for (let i = 0; i < 4; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const s = 0.6 + Math.random() * 1.2;
+            sparks.push(new Spark(
+              this.x, this.y,
+              Math.cos(a) * s, Math.sin(a) * s,
+              [255, 245, 200],
+              { decay: 0.06, gravity: 0.03, size: 1.1 }
+            ));
+          }
+        }
+      }
+
+      draw() {
+        if (this.alpha <= 0) return;
+        let a = this.alpha;
+        if (this.flicker && Math.random() > 0.65) {
+          a *= 0.25;
+        }
+        const [r, g, b] = this.color;
+
+        ctx.beginPath();
+        ctx.moveTo(this.prevX, this.prevY);
+        ctx.lineTo(this.x, this.y);
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${a})`;
+        ctx.lineWidth = this.size;
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        // Bright white-hot tip
+        if (a > 0.45) {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.size * 0.55, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 240, ${a * 0.9})`;
+          ctx.fill();
+        }
+      }
+    }
+
+    class Rocket {
+      constructor(x, targetY, type = "chrysanthemum", paletteIndex = 0) {
+        this.x = x;
+        this.y = horizonY;
+        this.targetY = targetY;
+        this.type = type;
+        this.palette = PALETTES[paletteIndex % PALETTES.length];
+        this.vy = -(7.8 + Math.random() * 2.2);
+        this.vx = (Math.random() - 0.5) * 0.7;
+        this.trail = [];
+        this.exploded = false;
+      }
+
+      update() {
+        this.trail.push({ x: this.x, y: this.y });
+        if (this.trail.length > 14) this.trail.shift();
+
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vy *= 0.985;
+
+        // Rising rocket ember sparks
+        if (Math.random() < 0.7) {
+          sparks.push(new Spark(
+            this.x + (Math.random() - 0.5) * 2,
+            this.y + 2,
+            (Math.random() - 0.5) * 0.6,
+            Math.random() * 1.4,
+            [255, 220, 140],
+            { decay: 0.045, gravity: 0.04, size: 1.1 }
+          ));
+        }
+
+        if (this.y <= this.targetY || this.vy > -1.4) {
+          this.exploded = true;
+          this.explode();
+        }
+      }
+
+      explode() {
+        const [mr, mg, mb] = this.palette.main;
+        skyFlash = { r: mr, g: mg, b: mb, alpha: 0.24 };
+        playBoom(this.type === "willow" || this.type === "finale" ? 0.3 : 0.2);
+
+        if (this.type === "willow") {
+          // Heavy drooping golden willow trails
+          const count = 115;
+          for (let i = 0; i < count; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 1.5 + Math.random() * 6.2;
+            sparks.push(new Spark(
+              this.x, this.y,
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed,
+              this.palette.main,
+              {
+                decay: 0.008 + Math.random() * 0.005,
+                gravity: 0.068,
+                drag: 0.958,
+                size: 1.7,
+                flicker: true,
+                crackle: Math.random() < 0.22
+              }
+            ));
+          }
+        } else if (this.type === "finale") {
+          // Multi-layered realistic grand shell
+          const rings = [
+            { count: 60, speed: 6.4, color: this.palette.main, size: 2.0 },
+            { count: 48, speed: 4.3, color: this.palette.sub,  size: 1.7 },
+            { count: 36, speed: 2.6, color: [255, 255, 225],   size: 1.5 }
+          ];
+          rings.forEach(ring => {
+            for (let i = 0; i < ring.count; i++) {
+              const angle = (Math.PI * 2 * i) / ring.count + (Math.random() - 0.5) * 0.08;
+              const speed = ring.speed * (0.88 + Math.random() * 0.24);
+              sparks.push(new Spark(
+                this.x, this.y,
+                Math.cos(angle) * speed,
+                Math.sin(angle) * speed,
+                ring.color,
+                {
+                  decay: 0.011 + Math.random() * 0.007,
+                  gravity: 0.052,
+                  drag: 0.964,
+                  size: ring.size,
+                  flicker: true,
+                  crackle: Math.random() < 0.28
+                }
+              ));
+            }
+          });
+        } else {
+          // Classic Chrysanthemum spherical burst
+          const count = 95;
+          for (let i = 0; i < count; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 1.8 + Math.random() * 5.8;
+            sparks.push(new Spark(
+              this.x, this.y,
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed,
+              i % 3 === 0 ? this.palette.sub : this.palette.main,
+              {
+                decay: 0.013 + Math.random() * 0.009,
+                gravity: 0.05,
+                drag: 0.966,
+                size: 1.6,
+                flicker: Math.random() < 0.4
+              }
+            ));
+          }
+        }
+      }
+
+      draw() {
+        for (let i = 0; i < this.trail.length; i++) {
+          const p = this.trail[i];
+          const ratio = (i + 1) / this.trail.length;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 2.2 * ratio, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 230, 165, ${ratio * 0.85})`;
+          ctx.fill();
+        }
+      }
+    }
+
+    function drawBackground(t) {
+      // Soft dark trail fade instead of hard clear -> realistic firework streaks
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = "rgba(4, 7, 18, 0.22)";
+      ctx.fillRect(0, 0, W, horizonY);
+
+      // Subtle sky flash glow from exploding shells
+      if (skyFlash.alpha > 0.005) {
+        const flashGrad = ctx.createRadialGradient(
+          W * 0.5, H * 0.28, 10,
+          W * 0.5, H * 0.28, Math.max(W, H) * 0.75
+        );
+        flashGrad.addColorStop(0, `rgba(${skyFlash.r}, ${skyFlash.g}, ${skyFlash.b}, ${skyFlash.alpha})`);
+        flashGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = flashGrad;
+        ctx.fillRect(0, 0, W, horizonY);
+        skyFlash.alpha *= 0.91;
+      }
+
+      // Twinkling stars
+      stars.forEach(s => {
+        const tw = 0.25 + 0.75 * Math.abs(Math.sin(t * 1.8 + s.phase));
+        ctx.fillStyle = `rgba(255, 250, 230, ${tw * 0.45})`;
+        ctx.fillRect(s.x, s.y, s.r, s.r);
+      });
+    }
+
+    function drawBigBen(x, baseY) {
+      const towerW = Math.min(62, W * 0.12);
+      const towerH = Math.min(185, H * 0.25);
+      const topY = baseY - towerH;
+
+      ctx.fillStyle = "#0f1422";
+      ctx.fillRect(x, topY, towerW, towerH);
+
+      // Spire
+      ctx.beginPath();
+      ctx.moveTo(x - 4, topY);
+      ctx.lineTo(x + towerW / 2, topY - 44);
+      ctx.lineTo(x + towerW + 4, topY);
+      ctx.closePath();
+      ctx.fillStyle = "#192136";
+      ctx.fill();
+
+      // Clock Face
+      const cx = x + towerW / 2;
+      const cy = topY + 42;
+      const r = Math.min(17, towerW * 0.27);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 3, 0, Math.PI * 2);
+      ctx.fillStyle = "#d4a843";
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff3c4";
+      ctx.fill();
+
+      ctx.strokeStyle = "#1a1a1a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx, cy - r * 0.55);
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + r * 0.45, cy);
+      ctx.stroke();
+    }
+
+    function drawCityAndWater(t) {
+      ctx.globalCompositeOperation = "source-over";
+
+      // City buildings
+      buildings.forEach(b => {
+        ctx.fillStyle = b.shade;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+      });
+
+      drawBigBen(Math.max(14, W * 0.045), horizonY);
+
+      // Warm window lights
+      buildingWindows.forEach(win => {
+        const g = 0.45 + 0.55 * Math.sin(t * 2.4 + win.phase);
+        ctx.fillStyle = `rgba(255, 212, 108, ${g * 0.85})`;
+        ctx.fillRect(win.x, win.y, win.w, win.h);
+      });
+
+      // River water base
+      const waterGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+      waterGrad.addColorStop(0, "#0b142c");
+      waterGrad.addColorStop(1, "#03050b");
+      ctx.fillStyle = waterGrad;
+      ctx.fillRect(0, horizonY, W, H - horizonY);
+
+      // Water glow reflection synced with fireworks sky flash
+      if (skyFlash.alpha > 0.01) {
+        ctx.fillStyle = `rgba(${skyFlash.r}, ${skyFlash.g}, ${skyFlash.b}, ${skyFlash.alpha * 0.45})`;
+        ctx.fillRect(0, horizonY, W, H - horizonY);
+      }
+
+      // Shimmering water ripples
+      for (let i = 0; i < 42; i++) {
+        const ry = horizonY + 6 + ((i * 17) % Math.max(40, H - horizonY - 10));
+        const rx = ((i * 149 + Math.sin(t * 2.2 + i) * 22) % W + W) % W;
+        const rw = 26 + (i % 6) * 14;
+        ctx.fillStyle = `rgba(255, 218, 128, ${0.09 + (i % 3) * 0.04})`;
+        ctx.fillRect(rx, ry, rw, 1.8);
+      }
+    }
+
+    function drawGlitterText(text, x, y, font, baseColor, t, scale = 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.font = font;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const shimmerX = Math.sin(t * 2.1) * 190;
+      const grad = ctx.createLinearGradient(-220 + shimmerX, -40, 220 + shimmerX, 40);
+      grad.addColorStop(0, "#c8962e");
+      grad.addColorStop(0.35, "#fff4b8");
+      grad.addColorStop(0.5, baseColor);
+      grad.addColorStop(0.65, "#fff9d6");
+      grad.addColorStop(1, "#b8821e");
+
+      ctx.shadowColor = "rgba(255, 210, 80, 0.85)";
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = grad;
+      ctx.fillText(text, 0, 0);
+
+      // Animated glitter sparkles
+      const metrics = ctx.measureText(text);
+      const halfW = Math.min(metrics.width * 0.5, 260);
+      for (let i = 0; i < 20; i++) {
+        const gx = ((Math.sin(i * 91.7 + Math.floor(t * 11)) * 0.5) * 2) * halfW;
+        const gy = ((Math.cos(i * 47.3 + Math.floor(t * 13)) * 0.5) * 2) * 30;
+        if (Math.random() > 0.35) {
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(gx, gy, 1.1 + Math.random() * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function scheduleShow(t) {
+      // Countdown 3 -> 2 -> 1
+      if (t < 2.2) {
+        let num = "3";
+        if (t >= 0.75 && t < 1.5) num = "2";
+        if (t >= 1.5) num = "1";
+        const pulse = 1 + 0.08 * Math.sin(t * 15);
+        drawGlitterText(
+          num,
+          W * 0.5,
+          H * 0.25,
+          `900 ${Math.min(126, W * 0.24)}px "Cinzel Decorative", serif`,
+          "#ffe082",
+          t,
+          pulse
+        );
+      }
+
+      // Choreographed realistic fireworks sequence
+      const events = [
+        { k: "e1", time: 1.8, x: W * 0.5,  y: H * 0.27, type: "finale",        p: 0 },
+        { k: "e2", time: 2.7, x: W * 0.24, y: H * 0.24, type: "chrysanthemum", p: 1 },
+        { k: "e3", time: 3.3, x: W * 0.76, y: H * 0.22, type: "chrysanthemum", p: 2 },
+        { k: "e4", time: 4.1, x: W * 0.5,  y: H * 0.25, type: "willow",        p: 0 },
+        { k: "e5", time: 5.5, x: W * 0.2,  y: H * 0.23, type: "chrysanthemum", p: 3 },
+        { k: "e6", time: 6.4, x: W * 0.8,  y: H * 0.24, type: "chrysanthemum", p: 4 },
+        { k: "e7", time: 7.6, x: W * 0.5,  y: H * 0.21, type: "finale",        p: 0 },
+        { k: "e8", time: 9.2, x: W * 0.3,  y: H * 0.25, type: "willow",        p: 0 },
+        { k: "e9", time: 9.7, x: W * 0.7,  y: H * 0.25, type: "willow",        p: 2 }
+      ];
+
+      events.forEach(ev => {
+        if (t >= ev.time && !triggeredBursts.has(ev.k)) {
+          triggeredBursts.add(ev.k);
+          rockets.push(new Rocket(ev.x, ev.y, ev.type, ev.p));
+        }
+      });
+
+      // Keep continuous gentle fireworks after 11s
+      if (t > 11) {
+        const slot = Math.floor(t / 1.8);
+        const key = `auto_${slot}`;
+        if (!triggeredBursts.has(key)) {
+          triggeredBursts.add(key);
+          const types = ["chrysanthemum", "willow", "finale"];
+          rockets.push(new Rocket(
+            W * (0.18 + Math.random() * 0.64),
+            H * (0.18 + Math.random() * 0.16),
+            types[slot % types.length],
+            slot % PALETTES.length
+          ));
+        }
+      }
+
+      // Happy New Year 2027 reveal
+      if (t >= 5.0) {
+        const appear = Math.min(1, (t - 5.0) / 0.9);
+        const scale = 0.84 + 0.16 * appear;
+
+        ctx.save();
+        ctx.globalAlpha = appear;
+
+        drawGlitterText(
+          "Happy New Year",
+          W * 0.5,
+          H * 0.22,
+          `${Math.min(64, W * 0.13)}px "Great Vibes", cursive`,
+          "#fff59d",
+          t,
+          scale
+        );
+
+        drawGlitterText(
+          "2027",
+          W * 0.5,
+          H * 0.35,
+          `900 ${Math.min(118, W * 0.23)}px "Cinzel Decorative", serif`,
+          "#ffd54f",
+          t,
+          scale
+        );
+
+        // "from sadman" appears after 2027
+        if (t >= 6.4) {
+          const fromAlpha = Math.min(1, (t - 6.4) / 0.9);
+          ctx.save();
+          ctx.globalAlpha = fromAlpha;
+          drawGlitterText(
+            "from sadman",
+            W * 0.5,
+            H * 0.47,
+            `600 ${Math.min(34, W * 0.068)}px "Poppins", sans-serif`,
+            "#fff8dc",
+            t,
+            0.94 + 0.06 * fromAlpha
+          );
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+    }
+
+    function loop(now) {
+      const t = (now - startTime) / 1000;
+
+      drawBackground(t);
+
+      // Additive blending for glowing realistic sparks
+      ctx.globalCompositeOperation = "lighter";
+
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        rockets[i].update();
+        rockets[i].draw();
+        if (rockets[i].exploded) rockets.splice(i, 1);
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        sparks[i].update();
+        sparks[i].draw();
+        if (sparks[i].alpha <= 0) sparks.splice(i, 1);
+      }
+
+      drawCityAndWater(t);
+      scheduleShow(t);
+
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
